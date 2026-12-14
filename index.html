@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>壺式蒸餾模擬 Pot Still Distillation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#171008;color:#f3e7d3;line-height:1.55}
+.age{background:#8f1d1d;color:#fff;text-align:center;font-weight:800;font-size:1.15rem;padding:.7rem .5rem;position:sticky;top:0;z-index:10;letter-spacing:.05em}
+header,main,footer{max-width:980px;margin:auto;padding:1rem}h1{margin:.4rem 0;color:#f0b64f;font-size:clamp(1.5rem,5vw,2.4rem)}
+.sub{color:#cbb894}.badge{display:inline-block;background:#5a3a12;border:1px solid #c98a2d;color:#ffd98a;border-radius:999px;padding:.15rem .7rem;font-size:.85rem}
+.grid{display:grid;grid-template-columns:1fr;gap:1rem}@media(min-width:760px){.grid{grid-template-columns:320px 1fr}}
+.card{background:#241708;border:1px solid #4d3418;border-radius:14px;padding:1rem}label{display:block;margin:.8rem 0 .2rem;font-size:.92rem}
+input[type=range]{width:100%;accent-color:#e79a2e}.val{color:#ffd98a;font-weight:700}
+canvas{width:100%;height:320px;background:#120b04;border-radius:10px;display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem;margin-top:.8rem}
+.stat{background:#2e1d0b;border-radius:10px;padding:.6rem}.stat b{display:block;font-size:1.25rem;color:#ffd98a}
+table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{padding:.35rem;border-bottom:1px solid #4d3418;text-align:right}th:first-child,td:first-child{text-align:left}
+footer{color:#b7a27e;font-size:.85rem;border-top:1px solid #4d3418}button{background:#e79a2e;border:0;border-radius:8px;padding:.55rem 1rem;font-weight:700;cursor:pointer}
+.legend span{margin-right:1rem;font-size:.88rem}.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+</style></head><body>
+<div class="age">⚠ 未滿十八歲禁止飲酒 ⚠</div>
+<header><h1>🥃 壺式蒸餾模擬</h1><div class="sub">Pot Still Distillation — Rayleigh 方程式 + 乙醇–水非理想氣液平衡（VLE）批次蒸餾</div>
+<p><span class="badge">示意模型 · 教育用途</span> <span class="badge">非蒸餾操作指導</span></p>
+<p>以 van Laar 活度係數模型描述乙醇–水非理想性，Antoine 方程式求純成分蒸氣壓，逐段積分 Rayleigh 批次蒸餾；同時追蹤四種微量同類物（congeners）的相對揮發，呈現酒頭／酒心（hearts）／酒尾切點的取捨。</p></header>
+<main><div class="grid">
+<section class="card"><h2>參數</h2>
+<label>投料量 charge（L）<span class="val" id="vCharge"></span></label><input id="charge" type="range" min="100" max="5000" step="50" value="1000">
+<label>投料酒精度（% ABV）<span class="val" id="vAbv"></span></label><input id="abv" type="range" min="5" max="40" step="0.5" value="25">
+<label>酒心起始：餾出液低於此 ABV 才取酒心（%）<span class="val" id="vCutStart"></span></label><input id="cutStart" type="range" min="55" max="85" step="1" value="69">
+<label>酒心結束：餾出液低於此 ABV 切酒尾（%）<span class="val" id="vCutEnd"></span></label><input id="cutEnd" type="range" min="30" max="70" step="1" value="58">
+<label>蒸餾至釜液剩餘比例（%）<span class="val" id="vRemain"></span></label><input id="remain" type="range" min="20" max="90" step="5" value="45">
+<p><button id="run">重新模擬</button></p>
+<p class="sub">切點邏輯：餾出 ABV 隨時間單調下降；高於起始切點者為酒頭，介於兩切點為酒心，低於結束切點為酒尾。</p></section>
+<section class="card"><h2>蒸餾曲線</h2>
+<div class="legend"><span><i class="dot" style="background:#f0b64f"></i> 餾出液 ABV</span><span><i class="dot" style="background:#7ec8e3"></i> 釜液 ABV</span><span><i class="dot" style="background:#e36a6a"></i> 釜溫 °C</span></div>
+<canvas id="chart" width="640" height="320"></canvas>
+<div class="stats" id="stats"></div>
+<h3>同類物相對濃度（餾出液，起始=100）</h3><div id="cong"></div>
+</section></div>
+<section class="card" style="margin-top:1rem"><h2>模型說明（示意模型）</h2>
+<p>氣液平衡：<i>y<sub>i</sub>P = x<sub>i</sub>γ<sub>i</sub>P<sub>i</sub><sup>sat</sup>(T)</i>；van Laar 參數 A<sub>12</sub>=1.6798、A<sub>21</sub>=0.9227（乙醇–水近似值）；Antoine 常數取常用文獻值。Rayleigh 方程式 ln(L<sub>0</sub>/L)=∫dx/(y−x) 以質量平衡小步進積分：每步移除 d 莫耳、組成 y，更新釜液 x。同類物以相對揮發係數 K（乙醛 8、乙酸乙酯 5、異戊醇 1.6、糠醛 0.25，相對釜液濃度之示意值）追蹤莫耳平衡。ABV↔莫耳分率以莫耳體積加和近似（忽略體積收縮），故數值為教育示意，非製程設計或食品安全依據。</p></section>
+</main>
+<footer><p><strong>未滿十八歲禁止飲酒。</strong>本頁為示意模型，僅供教育與資訊用途，不構成蒸餾操作指導、製程設計或飲酒建議；實際蒸餾涉及法規、稅務與安全規範，請遵循所在地法律。飲酒過量，有害健康。</p></footer>
+<script>
+"use strict";
+// ---- Non-ideal VLE: van Laar + Antoine ----
+var A12=1.6798,A21=0.9227;
+function activityCoefficients(x){ // x = ethanol mole fraction
+  x=Math.min(0.999999,Math.max(1e-9,x));var x2=1-x;
+  var d=A12*x+A21*x2;
+  var lnG1=A12*Math.pow(A21*x2/d,2), lnG2=A21*Math.pow(A12*x/d,2);
+  return {ethanol:Math.exp(lnG1),water:Math.exp(lnG2)};
+}
+// Antoine: log10(P/mmHg)=A-B/(C+T/C)
+function psatEthanol(T){return Math.pow(10,8.20417-1642.89/(230.3+T));}
+function psatWater(T){return Math.pow(10,8.07131-1730.63/(233.426+T));}
+function bubblePressure(x,T){var g=activityCoefficients(x);return x*g.ethanol*psatEthanol(T)+(1-x)*g.water*psatWater(T);}
+function bubblePoint(x,P){P=P||760;var lo=60,hi=110;
+  for(var i=0;i<80;i++){var mid=(lo+hi)/2;if(bubblePressure(x,mid)<P)lo=mid;else hi=mid;}
+  return (lo+hi)/2;}
+function vapourComposition(x,P){P=P||760;var T=bubblePoint(x,P),g=activityCoefficients(x);
+  var y=x*g.ethanol*psatEthanol(T)/P;return {T:T,y:Math.min(1,Math.max(0,y)),gamma:g};}
+// ABV <-> mole fraction, additive molar volumes (ethanol 58.4, water 18.07 mL/mol)
+function moleFracToAbv(x){var v=x*58.4+(1-x)*18.07;return 100*x*58.4/v;}
+function abvToMoleFrac(abv){var a=abv/100;return (a/58.4)/((a/58.4)+((1-a)/18.07));}
+var CONGENERS=[
+ {id:"acetaldehyde",name:"乙醛（酒頭）",K:8,initial:1},
+ {id:"ethylAcetate",name:"乙酸乙酯（果香／酒頭）",K:5,initial:1},
+ {id:"isoamyl",name:"異戊醇（酒體／酒尾）",K:1.6,initial:1},
+ {id:"furfural",name:"糠醛（酒尾）",K:0.25,initial:1}];
+// Rayleigh batch distillation by small-step mass balance
+function simulate(opts){
+  opts=opts||{};var chargeL=opts.chargeL||1000,abv=opts.abv==null?25:opts.abv;
+  var cutStart=opts.cutStart==null?69:opts.cutStart,cutEnd=opts.cutEnd==null?58:opts.cutEnd;
+  var remainFrac=opts.remainFrac==null?0.45:opts.remainFrac,steps=opts.steps||400;
+  var x=abvToMoleFrac(abv);
+  var molarVol=x*58.4+(1-x)*18.07; // mL/mol
+  var L0=chargeL*1000/molarVol, L=L0; // moles in pot
+  var ethanol0=L0*x;
+  var cong=CONGENERS.map(function(c){return {id:c.id,name:c.name,K:c.K,pot:c.initial*L0*1e-4,initial:c.initial*L0*1e-4,collected:0,hearts:0};});
+  var points=[],collected=0,collectedEthanol=0;
+  var fractions={heads:{vol:0,ethanol:0},hearts:{vol:0,ethanol:0},tails:{vol:0,ethanol:0}};
+  var target=L0*remainFrac, d=(L0-target)/steps;
+  for(var i=0;i<=steps;i++){
+    var vc=vapourComposition(x),distAbv=moleFracToAbv(vc.y);
+    var pt={step:i,distilledFrac:(L0-L)/L0,potMoles:L,potX:x,potAbv:moleFracToAbv(x),
+      distillateY:vc.y,distillateAbv:distAbv,T:vc.T,congeners:{}};
+    cong.forEach(function(c){pt.congeners[c.id]=(c.K*(c.pot/L))/(c.K*(c.initial/L0))*100;});
+    points.push(pt);
+    if(i===steps)break;
+    // classify this increment by instantaneous distillate ABV
+    var bucket=distAbv>cutStart?"heads":(distAbv>cutEnd?"hearts":"tails");
+    var dVol=d*(vc.y*58.4+(1-vc.y)*18.07)/1000; // litres
+    fractions[bucket].vol+=dVol;fractions[bucket].ethanol+=d*vc.y;
+    collected+=d;collectedEthanol+=d*vc.y;
+    cong.forEach(function(c){
+      var removed=Math.min(c.pot,d*c.K*(c.pot/L));
+      c.pot-=removed;c.collected+=removed;if(bucket==="hearts")c.hearts+=removed;});
+    x=(L*x-d*vc.y)/(L-d);L-=d;
+  }
+  Object.keys(fractions).forEach(function(k){var f=fractions[k];
+    f.avgAbv=f.vol>0?(f.ethanol*58.4)/(f.vol*1000)*100:0;
+    f.ethanolRecovery=ethanol0>0?f.ethanol/ethanol0:0;});
+  return {points:points,fractions:fractions,chargeL:chargeL,initialAbv:abv,initialX:abvToMoleFrac(abv),
+    initialMoles:L0,initialEthanol:ethanol0,finalMoles:L,finalX:x,
+    collectedMoles:collected,collectedEthanol:collectedEthanol,
+    ethanolRemaining:L*x,massBalanceError:Math.abs(ethanol0-(L*x+collectedEthanol)),
+    totalBalanceError:Math.abs(L0-(L+collected)),congeners:cong,cutStart:cutStart,cutEnd:cutEnd};
+}
+window.__app={activityCoefficients:activityCoefficients,psatEthanol:psatEthanol,psatWater:psatWater,
+ bubblePoint:bubblePoint,vapourComposition:vapourComposition,moleFracToAbv:moleFracToAbv,
+ abvToMoleFrac:abvToMoleFrac,simulate:simulate,CONGENERS:CONGENERS};
+// ---- UI ----
+function $(id){return document.getElementById(id);}
+function draw(sim){try{var c=$("chart");if(!c||!c.getContext)return;var ctx=c.getContext("2d");if(!ctx)return;
+ var W=c.width,H=c.height;ctx.clearRect(0,0,W,H);ctx.strokeStyle="#4d3418";
+ for(var g=0;g<=4;g++){ctx.beginPath();ctx.moveTo(40,10+g*(H-40)/4);ctx.lineTo(W-10,10+g*(H-40)/4);ctx.stroke();}
+ function line(get,color,max){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();
+  sim.points.forEach(function(p,i){var px=40+(W-50)*p.distilledFrac/0.6,py=10+(H-40)*(1-get(p)/max);
+   px=Math.min(px,W-10);if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.stroke();}
+ line(function(p){return p.distillateAbv;},"#f0b64f",100);
+ line(function(p){return p.potAbv;},"#7ec8e3",100);
+ line(function(p){return p.T;},"#e36a6a",120);
+ ctx.fillStyle="#cbb894";ctx.font="12px sans-serif";ctx.fillText("已餾出比例 →",W-110,H-8);
+ }catch(e){}}
+function render(){
+ var charge=+$("charge").value,abv=+$("abv").value,cs=+$("cutStart").value,ce=+$("cutEnd").value,rem=+$("remain").value;
+ if(ce>=cs){ce=cs-1;$("cutEnd").value=ce;}
+ $("vCharge").textContent=" "+charge+" L";$("vAbv").textContent=" "+abv+"%";
+ $("vCutStart").textContent=" "+cs+"%";$("vCutEnd").textContent=" "+ce+"%";$("vRemain").textContent=" "+rem+"%";
+ var sim=simulate({chargeL:charge,abv:abv,cutStart:cs,cutEnd:ce,remainFrac:rem/100});
+ window.__app.lastSim=sim;draw(sim);
+ var h=sim.fractions.hearts,hd=sim.fractions.heads,t=sim.fractions.tails,p0=sim.points[0];
+ $("stats").innerHTML=
+  "<div class='stat'>起始餾出 ABV<b>"+p0.distillateAbv.toFixed(1)+"%</b></div>"+
+  "<div class='stat'>起始釜溫<b>"+p0.T.toFixed(1)+" °C</b></div>"+
+  "<div class='stat'>酒頭量<b>"+hd.vol.toFixed(1)+" L</b></div>"+
+  "<div class='stat'>酒心量<b>"+h.vol.toFixed(1)+" L</b></div>"+
+  "<div class='stat'>酒心平均 ABV<b>"+h.avgAbv.toFixed(1)+"%</b></div>"+
+  "<div class='stat'>酒心乙醇回收率<b>"+(h.ethanolRecovery*100).toFixed(1)+"%</b></div>"+
+  "<div class='stat'>酒尾量<b>"+t.vol.toFixed(1)+" L</b></div>";
+ var rows=sim.congeners.map(function(c){var first=sim.points[0].congeners[c.id];
+   var mid=sim.points[Math.floor(sim.points.length/2)].congeners[c.id];
+   var last=sim.points[sim.points.length-1].congeners[c.id];
+   return "<tr><td>"+c.name+"</td><td>"+first.toFixed(0)+"</td><td>"+mid.toFixed(0)+"</td><td>"+last.toFixed(0)+"</td><td>"+(100*c.hearts/c.initial).toFixed(1)+"%</td></tr>";}).join("");
+ $("cong").innerHTML="<table><tr><th>同類物</th><th>起始</th><th>中段</th><th>末段</th><th>進入酒心比例</th></tr>"+rows+"</table>";
+}
+["charge","abv","cutStart","cutEnd","remain"].forEach(function(id){var el=$(id);if(el)el.addEventListener("input",render);});
+var rb=$("run");if(rb)rb.addEventListener("click",render);
+render();
+</script></body></html>
